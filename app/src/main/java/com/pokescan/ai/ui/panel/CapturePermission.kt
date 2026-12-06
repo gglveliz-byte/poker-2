@@ -43,7 +43,7 @@ fun rememberCapturePermission(state: OverlayState): (Boolean) -> Unit {
     }
     val overlays = rememberLauncherForActivityResult(StartActivityForResult()) {
         if (Settings.canDrawOverlays(context)) request()
-        else state.notice.value = "Activa «Mostrar sobre otras apps» para PokéScan AI."
+        else state.notice.value = "Activa «Mostrar sobre otras apps» para PokerScan AI."
     }
     return { once ->
         test = once
@@ -55,7 +55,7 @@ fun rememberCapturePermission(state: OverlayState): (Boolean) -> Unit {
             else -> {
                 val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                 runCatching { overlays.launch(intent) }.onFailure {
-                    state.notice.value = "Abre Ajustes y permite mostrar PokéScan AI sobre otras apps."
+                    state.notice.value = "Abre Ajustes y permite mostrar PokerScan AI sobre otras apps."
                 }
             }
         }

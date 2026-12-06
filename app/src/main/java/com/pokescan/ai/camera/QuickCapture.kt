@@ -32,7 +32,7 @@ class QuickCapture(
     private var closed = false
     private val display = projection.run {
         registerCallback(callback, handler)
-        createVirtualDisplay("PokéScan", dimensions.x, dimensions.y, dpi,
+        createVirtualDisplay("PokerScan", dimensions.x, dimensions.y, dpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, null, null, handler)
     }
 

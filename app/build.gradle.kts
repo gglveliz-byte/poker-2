@@ -28,7 +28,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.pokescan.ai"
+        applicationId = "com.pokerscan.ai"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

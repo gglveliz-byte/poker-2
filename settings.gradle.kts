@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "PokeScanAI"
+rootProject.name = "PokerScanAI"
 include(":app")

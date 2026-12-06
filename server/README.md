@@ -1,4 +1,4 @@
-# Backend de PokéScan AI (Render + .env)
+# Backend de PokerScan AI (Render + .env)
 
 Este servidor recibe la captura y el proveedor elegido, llama a Gemini u OpenAI con las claves guardadas en el servidor y devuelve la jugada. La app Android ya no necesita llevar las claves dentro del APK.
 
@@ -7,7 +7,7 @@ Este servidor recibe la captura y el proveedor elegido, llama a Gemini u OpenAI 
 Necesitas Node 20 o superior.
 
 ```powershell
-cd C:\Users\HP\Downloads\PokeScan_AI_Project\PokeScanAI\server
+cd C:\Users\HP\Downloads\PokeScan_AI_Project (1)\PokeScanAI\server
 copy .env.example .env
 notepad .env
 npm install

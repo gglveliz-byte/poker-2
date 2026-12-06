@@ -283,7 +283,7 @@ function parseMove(raw) {
 }
 
 app.get('/', (req, res) => {
-  res.json({ ok: true, service: 'pokescan-ai-server' });
+  res.json({ ok: true, service: 'pokerscan-ai-server' });
 });
 
 app.get('/health', (req, res) => {
@@ -358,7 +358,7 @@ app.use((error, req, res, next) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`PokeScan AI backend escuchando en :${PORT}`);
+  console.log(`PokerScan AI backend escuchando en :${PORT}`);
   if (!GEMINI_API_KEY && !OPENAI_API_KEY) {
     console.warn('Aviso: no hay GEMINI_API_KEY ni OPENAI_API_KEY en el entorno.');
   }

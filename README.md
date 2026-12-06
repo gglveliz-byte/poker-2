@@ -1,6 +1,7 @@
 # PokerScan AI
 
-Proyecto Android para teléfonos con Android 8.0 o superior. Paquete `com.pokescan.ai`.
+Proyecto Android para teléfonos con Android 8.0 o superior. Paquete `com.pokerscan.ai`.
+Se instala aparte de la otra app (`com.pokescan.ai`), así que pueden convivir en el mismo teléfono.
 Analiza una mesa de póker desde una captura de la galería o desde la burbuja flotante.
 La burbuja usa MediaProjection solo para tomar un fotograma; no graba vídeo.
 
@@ -8,7 +9,7 @@ La burbuja usa MediaProjection solo para tomar un fotograma; no graba vídeo.
 
 La app incluye un modo local para probar solo con el PC y el teléfono en la misma Wi-Fi.
 Pega tus claves en `server/.env`, ejecuta `INICIAR_BACKEND.bat` e instala
-`apk/PokeScanAI-debug.apk`. Los pasos completos están en `PRUEBA_RAPIDA.md`.
+`apk/PokerScanAI-debug.apk`. Los pasos completos están en `PRUEBA_RAPIDA.md`.
 
 ## Analizar una captura (sin burbuja)
 
@@ -24,7 +25,7 @@ Este modo no activa MediaProjection ni muestra el icono de transmisión.
 1. Instala Android Studio, JDK 17, Android SDK Platform 35 y Build Tools 35.0.0.
    Abre la carpeta que contiene `settings.gradle.kts`. Gradle Wrapper descarga Gradle 8.11.1.
 2. En [Firebase Console](https://console.firebase.google.com/) crea o selecciona tu proyecto.
-   Registra una aplicación Android con el identificador exacto `com.pokescan.ai`.
+   Registra una aplicación Android con el identificador exacto `com.pokerscan.ai`.
 3. Ejecuta `./gradlew :app:signingReport` o `.\gradlew.bat :app:signingReport` en PowerShell.
    Añade las huellas SHA-1 y SHA-256 de la variante debug a la aplicación en Firebase.
    Si firmas con otro certificado, añade también sus huellas.
@@ -103,8 +104,8 @@ previa tras guardar lo que necesites. Desinstalar borra las claves locales.
 Para consultar el permiso con ADB y abrir su pantalla de ajustes, usa lo siguiente.
 
 ```sh
-adb shell appops get com.pokescan.ai SYSTEM_ALERT_WINDOW
-adb shell am start -a android.settings.action.MANAGE_OVERLAY_PERMISSION -d package:com.pokescan.ai
+adb shell appops get com.pokerscan.ai SYSTEM_ALERT_WINDOW
+adb shell am start -a android.settings.action.MANAGE_OVERLAY_PERMISSION -d package:com.pokerscan.ai
 ```
 
 ## 5. Backend en la nube con .env (opcional)

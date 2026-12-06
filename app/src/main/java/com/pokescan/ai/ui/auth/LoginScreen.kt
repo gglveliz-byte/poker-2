@@ -31,7 +31,7 @@ fun LoginScreen(activity: Activity, vm: AuthViewModel, state: Session) {
             Spacer(Modifier.weight(1f))
             if (!compact) {
                 Image(painterResource(R.drawable.pokescan), null, Modifier.size(68.dp))
-                Text("PokéScan AI", style = MaterialTheme.typography.headlineMedium)
+                Text("PokerScan AI", style = MaterialTheme.typography.headlineMedium)
             }
             TabRow(if (register) 1 else 0) {
                 listOf("Iniciar sesión", "Registrarme").forEachIndexed { index, title ->

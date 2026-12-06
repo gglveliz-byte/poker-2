@@ -32,7 +32,7 @@ Si Windows pregunta por el firewall, pulsa **Permitir** en redes privadas.
 El APK listo está en:
 
 ```
-apk\PokeScanAI-debug.apk
+apk\PokerScanAI-debug.apk
 ```
 
 Pásalo al teléfono (cable, WhatsApp a ti mismo, Google Drive...) e instálalo.
@@ -41,7 +41,7 @@ Android pedirá permitir instalar apps de origen desconocido: acéptalo.
 También puedes instalarlo por USB con el teléfono conectado y depuración activada:
 
 ```powershell
-cd C:\Users\HP\Downloads\PokeScan_AI_Project\PokeScanAI
+cd "C:\Users\HP\Downloads\PokeScan_AI_Project (1)\PokeScanAI"
 $env:JAVA_HOME="C:\Users\HP\.jdks\jbr-21.0.11"
 $env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
 .\gradlew.bat :app:installDebug
@@ -49,7 +49,7 @@ $env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
 
 ## 4. Prueba
 
-1. Abre **PokéScan AI**. Entra directo, sin cuenta.
+1. Abre **PokerScan AI**. Entra directo, sin cuenta.
 2. Pulsa **Configuración**: elige Gemini u OpenAI, razonamiento y guarda.
 3. Pulsa **Activar burbuja flotante**.
 4. Concede **Mostrar sobre otras apps** y el permiso de captura.
@@ -61,7 +61,7 @@ $env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"
 ## Analizar una captura de la galería (sin burbuja)
 
 1. Toma una captura de la mesa de póker (Power + Volumen abajo).
-2. Abre **PokéScan AI**.
+2. Abre **PokerScan AI**.
 3. Pulsa **Analizar captura** y elige la captura.
 4. Aparece la jugada recomendada: Fold, Check, Call, Apuesta o Subir.
 

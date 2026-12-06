@@ -8,7 +8,7 @@
         android:name=".PokeApp"
         android:allowBackup="false"
         android:icon="@drawable/pokescan"
-        android:label="PokéScan AI"
+        android:label="PokerScan AI"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true"

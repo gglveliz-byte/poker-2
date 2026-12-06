@@ -61,7 +61,7 @@ class FloatingBubbleService : Service() {
         getSystemService(NotificationManager::class.java)!!.createNotificationChannel(channel)
         val notification = NotificationCompat.Builder(this, channel.id)
             .setSmallIcon(R.drawable.pokescan)
-            .setContentTitle("PokéScan AI")
+            .setContentTitle("PokerScan AI")
             .setContentText("Mantén pulsada la burbuja para cerrar.")
             .setOngoing(true).build()
         ServiceCompat.startForeground(this, 12, notification,

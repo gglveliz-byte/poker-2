@@ -56,7 +56,7 @@ fun PanelScreen(email: String, vm: PanelViewModel, logout: () -> Unit) {
             }) { Icon(Icons.AutoMirrored.Outlined.Logout, "Cerrar sesión") }
         }
         Spacer(Modifier.weight(.5f))
-        Text("PokéScan AI", style = MaterialTheme.typography.headlineLarge)
+        Text("PokerScan AI", style = MaterialTheme.typography.headlineLarge)
         Card(onClick = { if (active) stop() else start(false) }, modifier = width,
             enabled = active || !busy, shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = colors.surface)) {
