@@ -1,0 +1,10 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0C1019</item>
+        <item name="android:statusBarColor">#0C1019</item>
+        <item name="android:navigationBarColor">#0C1019</item>
+        <item name="android:colorAccent">#63F5D0</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+    <string name="fallback" translatable="false">Sin señal. Revisa el servidor.</string>
+</resources>

@@ -1,101 +1,84 @@
 package com.pokescan.ai.ui.auth
 
+import android.app.Activity
 import android.content.Context
-import androidx.credentials.CredentialManager
-import androidx.credentials.GetCredentialRequest
+import androidx.credentials.*
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
-import com.google.firebase.auth.FirebaseAuthInvalidUserException
-import com.google.firebase.auth.FirebaseAuthUserCollisionException
-import com.google.firebase.auth.FirebaseAuthWeakPasswordException
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.GoogleAuthProvider
-import com.pokescan.ai.R
+import com.google.android.libraries.identity.googleid.*
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 
-data class AuthUiState(
-    val loading: Boolean = false,
-    val error: String? = null,
-    val message: String? = null
-)
+data class Session(val user: FirebaseUser? = null, val busy: Boolean = false, val notice: String? = null)
 
 @HiltViewModel
-class AuthViewModel @Inject constructor(
-    private val auth: FirebaseAuth,
-    @ApplicationContext private val appContext: Context
-) : ViewModel() {
-
-    private val _user = MutableStateFlow<FirebaseUser?>(auth.currentUser)
-    val user = _user.asStateFlow()
-    private val _ui = MutableStateFlow(AuthUiState())
-    val ui = _ui.asStateFlow()
-
-    private val listener = FirebaseAuth.AuthStateListener { _user.value = it.currentUser }
-
-    init { auth.addAuthStateListener(listener) }
-    override fun onCleared() { auth.removeAuthStateListener(listener) }
-
-    fun login(email: String, password: String) = runAuth {
-        auth.signInWithEmailAndPassword(email.trim(), password).await()
+class AuthViewModel @Inject constructor(@ApplicationContext context: Context) : ViewModel() {
+    private val auth = FirebaseApp.getApps(context).firstOrNull()?.let { FirebaseAuth.getInstance(it) }
+    private val state = MutableStateFlow(Session(auth?.currentUser,
+        notice = if (auth == null) "Configura Firebase con google-services.json y recompila." else null))
+    val session = state.asStateFlow()
+    private val listener = FirebaseAuth.AuthStateListener { provider ->
+        state.update { it.copy(user = provider.currentUser) }
     }
 
-    fun register(email: String, password: String) = runAuth {
-        auth.createUserWithEmailAndPassword(email.trim(), password).await()
-    }
+    init { auth?.addAuthStateListener(listener) }
+    override fun onCleared() { auth?.removeAuthStateListener(listener) }
+    fun dismiss() { state.update { it.copy(notice = null) } }
 
-    fun resetPassword(email: String) {
-        if (email.isBlank()) { _ui.value = AuthUiState(error = "Ingresa tu email"); return }
+    private fun execute(block: suspend FirebaseAuth.() -> String?) {
+        if (state.value.busy) return
+        state.update { it.copy(busy = true, notice = null) }
         viewModelScope.launch {
-            _ui.value = AuthUiState(loading = true)
-            _ui.value = runCatching { auth.sendPasswordResetEmail(email.trim()).await() }.fold(
-                { AuthUiState(message = "Email de recuperación enviado a ${email.trim()}") },
-                { AuthUiState(error = it.toAuthMessage()) }
-            )
+            val message = try {
+                auth?.let { block(it) } ?: if (auth == null) "Falta configurar Firebase." else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: GetCredentialCancellationException) {
+                null
+            } catch (_: FirebaseAuthWeakPasswordException) {
+                "La contraseña no cumple los requisitos."
+            } catch (_: FirebaseAuthUserCollisionException) {
+                "Este correo ya está registrado."
+            } catch (_: FirebaseAuthInvalidCredentialsException) {
+                "Revisa tus credenciales."
+            } catch (_: Exception) {
+                "No se pudo completar la solicitud. Revisa la conexión y la cuenta."
+            }
+            state.value = Session(auth?.currentUser, notice = message)
         }
     }
 
-    // Credential Manager requiere contexto de Activity, no Application
-    fun googleSignIn(activityContext: Context) {
-        viewModelScope.launch {
-            _ui.value = AuthUiState(loading = true)
-            _ui.value = runCatching {
-                val option = GetSignInWithGoogleOption
-                    .Builder(appContext.getString(R.string.default_web_client_id)).build()
-                val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-                val result = CredentialManager.create(activityContext)
-                    .getCredential(activityContext, request)
-                val token = GoogleIdTokenCredential.createFrom(result.credential.data).idToken
-                auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-            }.fold({ AuthUiState() }, { AuthUiState(error = it.toAuthMessage()) })
-        }
+    fun email(email: String, password: String, register: Boolean) = execute {
+        if (register) createUserWithEmailAndPassword(email.trim(), password).await()
+        else signInWithEmailAndPassword(email.trim(), password).await()
+        null
     }
 
-    fun clearMessages() { _ui.value = AuthUiState() }
-
-    private fun runAuth(block: suspend () -> Unit) {
-        if (_ui.value.loading) return
-        viewModelScope.launch {
-            _ui.value = AuthUiState(loading = true)
-            _ui.value = runCatching { block() }
-                .fold({ AuthUiState() }, { AuthUiState(error = it.toAuthMessage()) })
-        }
+    fun reset(email: String) = execute {
+        sendPasswordResetEmail(email.trim()).await()
+        "Revisa tu correo para restablecer la contraseña."
     }
 
-    private fun Throwable.toAuthMessage(): String = when (this) {
-        is FirebaseAuthInvalidUserException -> "No existe una cuenta con ese email"
-        is FirebaseAuthInvalidCredentialsException -> "Email o contraseña incorrectos"
-        is FirebaseAuthUserCollisionException -> "Ese email ya está registrado"
-        is FirebaseAuthWeakPasswordException -> "La contraseña debe tener al menos 6 caracteres"
-        else -> localizedMessage ?: "Error de autenticación"
+    fun google(activity: Activity) = execute {
+        val res = activity.resources.getIdentifier("default_web_client_id", "string", activity.packageName)
+        if (res == 0) return@execute "Activa Google en Firebase y actualiza google-services.json."
+        val option = GetSignInWithGoogleOption.Builder(activity.getString(res)).build()
+        val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+        val result = CredentialManager.create(activity).getCredential(activity, request)
+        val token = GoogleIdTokenCredential.createFrom(result.credential.data).idToken
+        signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        null
+    }
+
+    fun logout() {
+        auth?.signOut()
+        state.value = Session()
     }
 }

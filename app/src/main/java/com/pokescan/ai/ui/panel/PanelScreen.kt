@@ -1,145 +1,117 @@
 package com.pokescan.ai.ui.panel
 
-import androidx.compose.animation.AnimatedVisibility
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
-import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import com.pokescan.ai.R
+import com.pokescan.ai.BuildConfig
+import com.pokescan.ai.service.FloatingBubbleService
 import com.pokescan.ai.ui.config.ConfigSheet
 
 @Composable
-fun PanelScreen(vm: PanelViewModel = hiltViewModel()) {
-    val active by vm.bubbleActive.collectAsStateWithLifecycle()
-    val ui by vm.ui.collectAsStateWithLifecycle()
-    val config by vm.config.collectAsStateWithLifecycle()
+fun PanelScreen(email: String, vm: PanelViewModel, logout: () -> Unit) {
     val context = LocalContext.current
-    var showConfig by remember { mutableStateOf(false) }
-    val toggle = rememberBubbleToggle(active, vm)
-    val testCapture = rememberTestCapture(vm)
-
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AsyncImage(
-                model = vm.user?.photoUrl ?: R.drawable.ic_bubble,
-                contentDescription = "Avatar",
-                modifier = Modifier.size(44.dp).clip(CircleShape)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("PokéScan AI", fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.primary)
-                Text(vm.user?.email ?: "", fontSize = 13.sp, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            IconButton({ vm.logout(context) }) {
-                Icon(Icons.AutoMirrored.Filled.Logout, "Cerrar sesión",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Spacer(Modifier.weight(0.6f))
-        BubbleCard(active, toggle)
-        Spacer(Modifier.weight(0.4f))
-        if (ui.testing) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 3.dp)
-                Spacer(Modifier.width(10.dp))
-                Text("Capturando y analizando…", fontSize = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        AnimatedVisibility(visible = ui.testResult != null, enter = fadeIn(tween(300))) {
-            Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
-                Text(
-                    text = ui.testResult.orEmpty(),
-                    modifier = Modifier.fillMaxWidth().padding(18.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 13.sp, maxFontSize = 22.sp)
-                )
-            }
-        }
-        Spacer(Modifier.weight(0.6f))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton({ showConfig = true }, Modifier.weight(1f).height(52.dp)) {
-                Icon(Icons.Filled.Settings, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Configuración", maxLines = 1, fontSize = 13.sp)
-            }
-            Button({ testCapture() }, Modifier.weight(1f).height(52.dp),
-                enabled = !ui.testing) {
-                Icon(Icons.Filled.PhotoCamera, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Test Captura", maxLines = 1, fontSize = 13.sp)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
+    val state = vm.overlay
+    val active by state.active.collectAsStateWithLifecycle()
+    val config by state.settings.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val sheet by vm.sheet.collectAsStateWithLifecycle()
+    val notice by state.notice.collectAsStateWithLifecycle()
+    val answer by vm.answer.collectAsStateWithLifecycle()
+    val start = rememberCapturePermission(state)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) vm.analyze(uri)
     }
-
-    if (showConfig) {
-        ConfigSheet(
-            config = config,
-            saving = ui.saving,
-            onDismiss = { showConfig = false },
-            onSave = { vm.saveConfig(it) { showConfig = false } }
+    fun stop() { context.stopService(Intent(context, FloatingBubbleService::class.java)) }
+    val colors = MaterialTheme.colorScheme
+    val width = Modifier.fillMaxWidth()
+    Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(width, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(44.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
+                Text(email.take(1).uppercase(), color = colors.onPrimary, style = MaterialTheme.typography.titleLarge)
+            }
+            Text(email, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton({
+                stop()
+                state.settings.value = null
+                state.notice.value = null
+                vm.sheet.value = false
+                logout()
+            }) { Icon(Icons.AutoMirrored.Outlined.Logout, "Cerrar sesión") }
+        }
+        Spacer(Modifier.weight(.5f))
+        Text("PokéScan AI", style = MaterialTheme.typography.headlineLarge)
+        Card(onClick = { if (active) stop() else start(false) }, modifier = width,
+            enabled = active || !busy, shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+            Column(width.padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                val scale = if (active) {
+                    rememberInfiniteTransition(label = "Pulse").animateFloat(1f, 1.10f,
+                        infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "Size").value
+                } else 1f
+                Icon(Icons.Outlined.PowerSettingsNew, null, Modifier.size(64.dp).scale(scale),
+                    tint = if (active) colors.primary else colors.onSurfaceVariant)
+                Text("Activar burbuja flotante", style = MaterialTheme.typography.titleMedium)
+                Switch(checked = active, onCheckedChange = null, modifier = Modifier.scale(1.25f))
+            }
+        }
+        Button({ if (config == null) vm.reload() else vm.sheet.value = true }, width.height(52.dp), enabled = !busy) {
+            Icon(Icons.Outlined.Settings, null)
+            Spacer(Modifier.width(10.dp))
+            Text("Configuración")
+        }
+        Button(
+            { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            width.height(52.dp), enabled = !busy
+        ) {
+            Icon(Icons.Outlined.Image, null)
+            Spacer(Modifier.width(10.dp))
+            Text(if (busy) "Analizando..." else "Analizar captura")
+        }
+        Text(
+            "Elige una captura de tu galería. No activa la transmisión de pantalla.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant
+        )
+        OutlinedButton({ start(true) }, width.height(52.dp), enabled = !busy) {
+            Icon(Icons.Outlined.Screenshot, null)
+            Spacer(Modifier.width(10.dp))
+            Text("Test Captura")
+        }
+        Spacer(Modifier.weight(1f))
+    }
+    config?.let {
+        if (sheet) ConfigSheet(it, busy, BuildConfig.BACKEND_URL.isNotBlank(),
+            { vm.sheet.value = false }, vm::save)
+    }
+    answer?.let { move ->
+        AlertDialog(
+            onDismissRequest = vm::clearAnswer,
+            title = { Text("Jugada recomendada") },
+            text = { Text(move) },
+            confirmButton = { TextButton({ vm.clearAnswer() }) { Text("Aceptar") } }
         )
     }
-}
-
-@Composable
-private fun BubbleCard(active: Boolean, toggle: () -> Unit) {
-    // Pulso continuo mientras la burbuja está activa
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        initialValue = 1f, targetValue = 1.04f, label = "scale",
-        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse)
-    )
-    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Overlay de juego", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                if (active) "Burbuja activa sobre el juego" else "Activa la burbuja antes de abrir el juego",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
-            )
-            Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = toggle,
-                modifier = Modifier.fillMaxWidth().height(64.dp).graphicsLayer {
-                    scaleX = if (active) pulse else 1f
-                    scaleY = if (active) pulse else 1f
-                },
-                shape = MaterialTheme.shapes.medium,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (active) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.primary,
-                    contentColor = if (active) MaterialTheme.colorScheme.onError
-                        else MaterialTheme.colorScheme.onPrimary
-                )
-            ) {
-                Icon(if (active) Icons.Filled.StopCircle else Icons.Filled.BubbleChart, null)
-                Spacer(Modifier.width(10.dp))
-                Text(if (active) "Desactivar burbuja" else "Activar burbuja flotante",
-                    fontWeight = FontWeight.Bold, maxLines = 1)
-            }
-        }
+    notice?.let { message ->
+        val clear = { state.notice.value = null }
+        AlertDialog(onDismissRequest = clear, text = { Text(message) },
+            confirmButton = { TextButton(clear) { Text("Aceptar") } })
     }
 }

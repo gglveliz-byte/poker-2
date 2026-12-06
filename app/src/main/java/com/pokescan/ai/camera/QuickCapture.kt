@@ -1,110 +1,120 @@
 package com.pokescan.ai.camera
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.util.Size
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.ImageProxy
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.LifecycleOwner
-import com.google.common.util.concurrent.ListenableFuture
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
+import android.graphics.*
+import android.hardware.display.DisplayManager
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.os.*
+import android.util.DisplayMetrics
+import android.view.WindowManager
+import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlin.math.max
+import kotlin.math.roundToInt
 
-/**
- * Captura rápida CameraX sin PreviewView: bind → takePicture → unbind.
- * Comprime a JPEG 60% y reduce dimensiones hasta quedar bajo 400KB.
- */
-object QuickCapture {
-
-    private const val MAX_BYTES = 400 * 1024
-    private const val JPEG_QUALITY = 60
-    private const val MAX_DIM = 1024
-
-    suspend fun capture(context: Context, owner: LifecycleOwner): ByteArray =
-        withContext(Dispatchers.Main) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
-                != PackageManager.PERMISSION_GRANTED
-            ) throw SecurityException("Permiso CAMERA no concedido")
-
-            val provider = ProcessCameraProvider.getInstance(context).await(context)
-            val imageCapture = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                .setTargetResolution(Size(1280, 720))
-                .build()
-            provider.unbindAll()
-            provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, imageCapture)
-            try {
-                val raw = takePicture(context, imageCapture)
-                withContext(Dispatchers.Default) { compress(raw) }
-            } finally {
-                provider.unbindAll()
-            }
+class QuickCapture(
+    context: Context,
+    private val projection: MediaProjection,
+    stopped: () -> Unit
+) : AutoCloseable {
+    private val handler = Handler(Looper.getMainLooper())
+    private val callback = object : MediaProjection.Callback() {
+        override fun onStop() = stopped()
+        override fun onCapturedContentResize(width: Int, height: Int) {
+            if (width > 0 && height > 0) dimensions = size(width, height)
         }
+    }
+    private val wm = context.getSystemService(WindowManager::class.java)!!
+    private val dpi = context.resources.displayMetrics.densityDpi
+    private var dimensions = screen()
+    private var closed = false
+    private val display = projection.run {
+        registerCallback(callback, handler)
+        createVirtualDisplay("PokéScan", dimensions.x, dimensions.y, dpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, null, null, handler)
+    }
 
-    private suspend fun takePicture(context: Context, capture: ImageCapture): ByteArray =
-        suspendCancellableCoroutine { cont ->
-            capture.takePicture(
-                ContextCompat.getMainExecutor(context),
-                object : ImageCapture.OnImageCapturedCallback() {
-                    override fun onCaptureSuccess(image: ImageProxy) {
-                        val buffer = image.planes[0].buffer
-                        val bytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
-                        image.close()
-                        cont.resume(bytes)
-                    }
+    @Suppress("DEPRECATION")
+    private fun screen(): Point {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val bounds = wm.maximumWindowMetrics.bounds
+            return size(bounds.width(), bounds.height())
+        }
+        val m = DisplayMetrics()
+        wm.defaultDisplay.getRealMetrics(m)
+        return size(m.widthPixels, m.heightPixels)
+    }
 
-                    override fun onError(exception: ImageCaptureException) {
-                        cont.resumeWithException(exception)
+    private fun size(w: Int, h: Int): Point {
+        val scale = minOf(1.0, 1536.0 / max(w, h))
+        return Point((w * scale).roundToInt().coerceAtLeast(1), (h * scale).roundToInt().coerceAtLeast(1))
+    }
+
+    // Una sesión y un solo VirtualDisplay. Solo se conecta una superficie al pulsar.
+    suspend fun capture(): ByteArray = withContext(Dispatchers.Main.immediate) {
+        check(!closed)
+        val (w, h) = (if (Build.VERSION.SDK_INT >= 34) dimensions else screen()).let { it.x to it.y }
+        val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+        val frame = CompletableDeferred<Image>()
+        var image: Image? = null
+        try {
+            reader.setOnImageAvailableListener({ src ->
+                if (!frame.isCompleted && !closed) {
+                    runCatching { src.acquireLatestImage() }.getOrNull()?.let {
+                        image = it
+                        frame.complete(it)
                     }
                 }
-            )
+            }, handler)
+            display.resize(w, h, dpi)
+            display.surface = reader.surface
+            val shot = withTimeout(1400) { frame.await() }
+            withContext(Dispatchers.Default) { encode(shot) }
+        } finally {
+            frame.cancel()
+            reader.setOnImageAvailableListener(null, null)
+            if (!closed) runCatching { display.surface = null }
+            image?.close()
+            reader.close()
         }
-
-    private fun compress(raw: ByteArray): ByteArray {
-        var bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return raw
-        bitmap = scaled(bitmap, MAX_DIM)
-        var out = jpeg(bitmap)
-        // JPEG 60% fijo (requisito de latencia); si aún pesa, reducimos dimensiones
-        var dim = MAX_DIM
-        while (out.size > MAX_BYTES && dim > 480) {
-            dim = (dim * 0.75f).toInt()
-            bitmap = scaled(bitmap, dim)
-            out = jpeg(bitmap)
-        }
-        return out
     }
 
-    private fun scaled(bitmap: Bitmap, maxDim: Int): Bitmap {
-        val largest = max(bitmap.width, bitmap.height)
-        if (largest <= maxDim) return bitmap
-        val ratio = maxDim.toFloat() / largest
-        return Bitmap.createScaledBitmap(
-            bitmap, (bitmap.width * ratio).toInt(), (bitmap.height * ratio).toInt(), true
-        )
-    }
-
-    private fun jpeg(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().use {
-        bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it)
-        it.toByteArray()
-    }
-
-    private suspend fun <T> ListenableFuture<T>.await(context: Context): T =
-        suspendCancellableCoroutine { cont ->
-            addListener({
-                runCatching { cont.resume(get()) }
-                    .onFailure { cont.resumeWithException(it) }
-            }, ContextCompat.getMainExecutor(context))
+    private fun encode(image: Image): ByteArray {
+        val plane = image.planes.first()
+        val w = image.width
+        val h = image.height
+        val stride = plane.rowStride / plane.pixelStride
+        val padded = Bitmap.createBitmap(stride, h, Bitmap.Config.ARGB_8888)
+        val bytes = plane.buffer
+        if (bytes.remaining() >= padded.byteCount) padded.copyPixelsFromBuffer(bytes)
+        else {
+            val copy = java.nio.ByteBuffer.allocateDirect(padded.byteCount)
+            copy.put(bytes)
+            copy.rewind()
+            padded.copyPixelsFromBuffer(copy)
         }
+        var bitmap = Bitmap.createBitmap(padded, 0, 0, w, h)
+        if (bitmap !== padded) padded.recycle()
+        try {
+            val out = ByteArrayOutputStream()
+            while (true) {
+                out.reset()
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 60, out))
+                if (out.size() < 400000) return out.toByteArray()
+                val old = bitmap
+                bitmap = Bitmap.createScaledBitmap(old, max(1, old.width * 4 / 5), max(1, old.height * 4 / 5), true)
+                old.recycle()
+            }
+        } finally { bitmap.recycle() }
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        projection.unregisterCallback(callback)
+        display.release()
+        projection.stop()
+    }
 }

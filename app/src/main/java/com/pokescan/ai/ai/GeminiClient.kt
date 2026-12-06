@@ -1,46 +1,25 @@
 package com.pokescan.ai.ai
 
-import retrofit2.http.Body
-import retrofit2.http.POST
-import retrofit2.http.Path
-import retrofit2.http.Query
-import javax.inject.Inject
-import javax.inject.Singleton
+import com.google.gson.JsonObject
+import com.pokescan.ai.data.Settings
+import okhttp3.ResponseBody
+import retrofit2.http.*
 
-interface GeminiApi {
-    @POST("v1beta/models/{model}:generateContent")
-    suspend fun generate(
-        @Path("model") model: String,
-        @Query("key") apiKey: String,
-        @Body body: GeminiRequest
-    ): GeminiResponse
+interface GeminiClient {
+    @Streaming
+    @Headers("Api-Revision: 2026-05-20", "Accept: text/event-stream")
+    @POST("v1beta/interactions")
+    suspend fun generate(@Header("x-goog-api-key") key: String, @Body body: JsonObject): ResponseBody
 }
 
-@Singleton
-class GeminiClient @Inject constructor(private val api: GeminiApi) {
-
-    /** Devuelve el texto crudo o null si la API no trae candidatos. */
-    suspend fun recommend(apiKey: String, model: String, reasoning: String, jpegBase64: String): String? {
-        if (apiKey.isBlank()) return null
-        // Razonamiento: bajo = sin thinking (latencia mínima), medio/alto = presupuesto creciente
-        val budget = when (reasoning) { "medio" -> 512; "alto" -> 2048; else -> 0 }
-        val request = GeminiRequest(
-            contents = listOf(
-                GContent(
-                    parts = listOf(
-                        GPart(text = AiRepository.SYSTEM_PROMPT),
-                        GPart(inlineData = GInlineData("image/jpeg", jpegBase64))
-                    )
-                )
-            ),
-            generationConfig = GGenerationConfig(
-                temperature = 0.2,
-                maxOutputTokens = 256 + budget,
-                thinkingConfig = GThinkingConfig(budget)
-            )
-        )
-        val response = api.generate(model, apiKey, request)
-        return response.candidates?.firstOrNull()?.content?.parts
-            ?.firstOrNull { !it.text.isNullOrBlank() }?.text
-    }
-}
+internal fun geminiBody(s: Settings, image: String) = mapOf(
+    "model" to s.model.id,
+    "system_instruction" to PROMPT,
+    "input" to listOf(
+        mapOf("type" to "text", "text" to "Analiza esta captura de una mesa de póker y responde SOLO con la mejor jugada."),
+        mapOf("type" to "image", "mime_type" to "image/jpeg", "data" to image)
+    ),
+    "generation_config" to mapOf("thinking_level" to s.reason.code),
+    "stream" to true,
+    "store" to false
+)

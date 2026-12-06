@@ -1,50 +1,53 @@
 package com.pokescan.ai.data
 
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Config persistida en Firestore: users/{uid} */
-data class UserConfig(
-    val model: String = "gemini-4-hydrogen",
-    val reasoning: String = "bajo",
-    val geminiKey: String = "",
-    val openaiKey: String = "",
+enum class Model(val id: String, val title: String) {
+    GEMINI("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
+    OPENAI("gpt-6-luna", "GPT-6 Luna")
+}
+
+enum class Reason(val code: String, val title: String) {
+    LOW("low", "Bajo"), MEDIUM("medium", "Medio"), HIGH("high", "Alto")
+}
+
+data class Settings(
+    val model: Model = Model.GEMINI,
+    val reason: Reason = Reason.LOW,
     val autoSend: Boolean = true,
-    val fallbackText: String = "Sin señal. Juega Pikachu EX"
-)
+    val geminiKey: String = "",
+    val openAiKey: String = ""
+) {
+    val key get() = if (model == Model.GEMINI) geminiKey else openAiKey
+}
 
 @Singleton
-class UserPreferences @Inject constructor(
-    private val auth: FirebaseAuth,
-    private val firestore: FirebaseFirestore
-) {
-    private val _config = MutableStateFlow(UserConfig())
-    val config: StateFlow<UserConfig> = _config.asStateFlow()
+class UserPreferences @Inject constructor(private val vault: KeyVault) {
+    private fun doc(uid: String) = FirebaseFirestore.getInstance().collection("users").document(uid)
 
-    private fun doc() = auth.currentUser?.uid?.let {
-        firestore.collection("users").document(it)
+    suspend fun read(uid: String): Settings = withContext(Dispatchers.IO) {
+        val snap = doc(uid).get().await()
+        Settings(
+            Model.entries.find { it.id == snap.getString("model") } ?: Model.GEMINI,
+            Reason.entries.find { it.code == snap.getString("reasoning") } ?: Reason.LOW,
+            snap.getBoolean("autoSend") ?: true,
+            vault.get("$uid.gemini"),
+            vault.get("$uid.openai")
+        )
     }
 
-    /** Carga desde Firestore a la caché en memoria (la usa el servicio sin latency). */
-    suspend fun load() {
-        val d = doc() ?: return
-        runCatching {
-            d.get().await().toObject(UserConfig::class.java)?.let { _config.value = it }
-        }
-    }
-
-    suspend fun save(cfg: UserConfig) {
-        _config.value = cfg
-        doc()?.set(cfg)?.await()
-    }
-
-    fun clear() {
-        _config.value = UserConfig()
+    suspend fun save(uid: String, settings: Settings) = withContext(Dispatchers.IO) {
+        doc(uid).set(mapOf(
+            "model" to settings.model.id,
+            "reasoning" to settings.reason.code,
+            "autoSend" to settings.autoSend
+        )).await()
+        vault.put("$uid.gemini", settings.geminiKey)
+        vault.put("$uid.openai", settings.openAiKey)
     }
 }

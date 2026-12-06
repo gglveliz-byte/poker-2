@@ -1,67 +1,72 @@
 package com.pokescan.ai.ai
 
+import android.content.Context
 import android.os.SystemClock
 import android.util.Base64
-import com.pokescan.ai.data.UserPreferences
-import kotlinx.coroutines.withTimeout
+import com.google.gson.Gson
+import com.pokescan.ai.BuildConfig
+import com.pokescan.ai.R
+import com.pokescan.ai.data.Model
+import com.pokescan.ai.data.Settings
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
+internal const val PROMPT = """Eres un experto en póker (Texas Hold'em y variantes). Analiza la captura de la mesa y recomienda la mejor jugada ahora.
+Ten en cuenta tu mano, las cartas comunitarias, el bote, tu stack, tu posición y las acciones disponibles.
+Responde en español, máximo 12 palabras, sin explicaciones.
+Responde SOLO con la jugada: Fold, Check, Call, Apuesta X o Subir a X."""
+
 class AiRepository @Inject constructor(
     private val gemini: GeminiClient,
-    private val openai: OpenAiClient,
-    private val prefs: UserPreferences
+    private val openAi: OpenAiClient,
+    private val backend: BackendClient,
+    private val gson: Gson,
+    @ApplicationContext context: Context
 ) {
-    companion object {
-        const val SYSTEM_PROMPT =
-            "Eres un asistente experto en Pokémon TCG Pocket. Recibirás una imagen de una " +
-            "partida en curso. En máximo 12 palabras responde SOLO la mejor jugada ahora. " +
-            "Formato estricto: \"Juega: [carta] → [acción]\". " +
-            "Sin explicaciones, sin markdown, sin saltos de línea. " +
-            "Máximo 3 segundos de latencia."
+    private val fallback = context.getString(R.string.fallback)
+    private val mutex = Mutex()
+    private var cachedFor: Settings? = null
+    private var last = ""
+    private var expires = 0L
 
-        private const val CACHE_MS = 5_000L      // anti doble envío
-        private const val TIMEOUT_MS = 4_000L    // requisito: timeout de red 4s
-    }
-
-    private var lastResponse: String? = null
-    private var lastAt = 0L
-
-    /**
-     * Captura → recomendación. Respuesta ≤12 palabras: llega en un único chunk,
-     * por eso no se usa streaming (el handshake SSE solo añadiría latencia).
-     */
-    suspend fun recommend(jpeg: ByteArray): String {
-        val cfg = prefs.config.value
-        val now = SystemClock.elapsedRealtime()
-        lastResponse?.let { cached ->
-            if (now - lastAt < CACHE_MS) return cached
-        }
-
-        val base64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
-        val raw = try {
-            withTimeout(TIMEOUT_MS) {
-                if (cfg.model == "gpt-6-luna") {
-                    openai.recommend(cfg.openaiKey, cfg.model, cfg.reasoning, base64)
+    suspend fun ask(jpeg: ByteArray, config: Settings, fresh: Boolean = false): String = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (!fresh && cachedFor == config && SystemClock.elapsedRealtime() < expires) return@withLock last
+            try {
+                require(jpeg.size in 1..399999)
+                val useBackend = BuildConfig.BACKEND_URL.isNotBlank()
+                require(useBackend || config.key.isNotBlank())
+                val image = Base64.encodeToString(jpeg, Base64.NO_WRAP)
+                val move = if (useBackend) {
+                    val response = backend.advice(
+                        BuildConfig.APP_TOKEN.ifBlank { null },
+                        AdviceRequest(
+                            provider = if (config.model == Model.GEMINI) "gemini" else "openai",
+                            reasoning = config.reason.code,
+                            image = image
+                        )
+                    )
+                    response.move.trim().also { require(validMove(it)) }
                 } else {
-                    gemini.recommend(cfg.geminiKey, cfg.model, cfg.reasoning, base64)
+                    val response = when (config.model) {
+                        Model.GEMINI -> gemini.generate(config.key, gson.toJsonTree(geminiBody(config, image)).asJsonObject)
+                        Model.OPENAI -> openAi.generate("Bearer ${config.key}", gson.toJsonTree(openAiBody(config, image)).asJsonObject)
+                    }
+                    response.use { readMove(it.source()) }
                 }
+                ensureActive()
+                last = move
+                cachedFor = config
+                expires = SystemClock.elapsedRealtime() + 5000
+                move
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                fallback
             }
-        } catch (_: Exception) {
-            null // timeout, red, HTTP error, key inválida → fallback
         }
-
-        // Parseo: primera línea no vacía, sin markdown ni saltos
-        val parsed = raw?.trim()
-            ?.lineSequence()
-            ?.map { it.trim().removePrefix("**").removeSuffix("**") }
-            ?.firstOrNull { it.isNotBlank() }
-            .orEmpty()
-
-        val result = parsed.ifBlank { cfg.fallbackText }
-        lastResponse = result
-        lastAt = SystemClock.elapsedRealtime()
-        return result
     }
 }

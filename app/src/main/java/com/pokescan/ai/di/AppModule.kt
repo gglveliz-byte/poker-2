@@ -1,9 +1,8 @@
 package com.pokescan.ai.di
 
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
-import com.pokescan.ai.ai.GeminiApi
-import com.pokescan.ai.ai.OpenAiApi
+import com.google.gson.Gson
+import com.pokescan.ai.BuildConfig
+import com.pokescan.ai.ai.*
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -11,57 +10,45 @@ import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
-import java.util.concurrent.TimeUnit
-import javax.inject.Named
+import java.util.concurrent.TimeUnit.SECONDS
 import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
+    @Provides @Singleton fun gson() = Gson()
 
-    @Provides
-    @Singleton
-    fun firebaseAuth(): FirebaseAuth = FirebaseAuth.getInstance()
-
-    @Provides
-    @Singleton
-    fun firestore(): FirebaseFirestore = FirebaseFirestore.getInstance()
-
-    @Provides
-    @Singleton
-    fun okHttp(): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(4, TimeUnit.SECONDS)
-        .writeTimeout(4, TimeUnit.SECONDS)
-        .callTimeout(4, TimeUnit.SECONDS) // requisito: timeout total 4s
-        .retryOnConnectionFailure(false)  // fallar rápido → fallback
+    @Provides @Singleton
+    fun network() = OkHttpClient.Builder()
+        .callTimeout(4, SECONDS)
+        .connectTimeout(4, SECONDS)
+        .readTimeout(4, SECONDS)
+        .writeTimeout(4, SECONDS)
+        .retryOnConnectionFailure(false)
+        .followRedirects(false)
         .build()
 
-    @Provides
-    @Singleton
-    @Named("gemini")
-    fun geminiRetrofit(client: OkHttpClient): Retrofit = Retrofit.Builder()
-        .baseUrl("https://generativelanguage.googleapis.com/")
-        .client(client)
-        .addConverterFactory(GsonConverterFactory.create())
-        .build()
+    private fun retrofit(base: String, http: OkHttpClient, gson: Gson) =
+        Retrofit.Builder().baseUrl(base).client(http)
+            .addConverterFactory(GsonConverterFactory.create(gson)).build()
 
-    @Provides
-    @Singleton
-    @Named("openai")
-    fun openAiRetrofit(client: OkHttpClient): Retrofit = Retrofit.Builder()
-        .baseUrl("https://api.openai.com/")
-        .client(client)
-        .addConverterFactory(GsonConverterFactory.create())
-        .build()
+    @Provides @Singleton
+    fun gemini(http: OkHttpClient, gson: Gson): GeminiClient =
+        retrofit("https://generativelanguage.googleapis.com/", http, gson).create(GeminiClient::class.java)
 
-    @Provides
-    @Singleton
-    fun geminiApi(@Named("gemini") retrofit: Retrofit): GeminiApi =
-        retrofit.create(GeminiApi::class.java)
+    @Provides @Singleton
+    fun openAi(http: OkHttpClient, gson: Gson): OpenAiClient =
+        retrofit("https://api.openai.com/", http, gson).create(OpenAiClient::class.java)
 
-    @Provides
-    @Singleton
-    fun openAiApi(@Named("openai") retrofit: Retrofit): OpenAiApi =
-        retrofit.create(OpenAiApi::class.java)
+    @Provides @Singleton
+    fun backend(http: OkHttpClient, gson: Gson): BackendClient {
+        val client = http.newBuilder()
+            .callTimeout(30, SECONDS)
+            .connectTimeout(10, SECONDS)
+            .readTimeout(30, SECONDS)
+            .writeTimeout(30, SECONDS)
+            .build()
+        val base = BuildConfig.BACKEND_URL.ifBlank { "http://127.0.0.1/" }
+        return retrofit(base, client, gson).create(BackendClient::class.java)
+    }
 }
